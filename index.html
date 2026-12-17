@@ -99,6 +99,24 @@
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
   .grid .card{flex:none}
 
+  .parents{display:inline-block;margin:2px 0 4px;padding:8px 12px;border-radius:10px;background:#59f2a014;border:1px solid #59f2a044;color:#c9f7df;font-size:14px}
+  .parents:empty{display:none}
+
+  /* poll */
+  .poll{margin:34px 0 8px;padding:26px;border-radius:18px;border:1px solid var(--line);background:linear-gradient(135deg,#1b1640,#0f2a3a)}
+  .poll[hidden]{display:none}
+  .poll .kicker{margin-bottom:6px}
+  .poll h2{margin:0 0 16px;font-size:22px;line-height:1.25}
+  .poll .opts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .opt{position:relative;overflow:hidden;text-align:left;border:1px solid #ffffff2e;background:#ffffff12;border-radius:12px;padding:14px 16px;cursor:pointer;font-size:15.5px;line-height:1.35}
+  .opt:hover{border-color:var(--cyan)}
+  .opt .bar{position:absolute;inset:0 auto 0 0;width:0;background:#3ef0ff26;transition:width .5s}
+  .opt .lbl{position:relative;display:flex;justify-content:space-between;gap:12px}
+  .opt .pct{font-weight:700;white-space:nowrap}
+  .opt.mine{border-color:var(--cyan);background:#3ef0ff14}
+  .opt.mine .bar{background:#3ef0ff40}
+  .poll .foot{margin-top:12px;color:var(--muted);font-size:14px}
+
   /* likes */
   .heart{display:none;align-items:center;gap:5px;border:0;cursor:pointer;font-weight:700;font-size:13px;line-height:1;
     border-radius:999px;padding:7px 10px;background:rgba(0,0,0,.45);color:#fff;backdrop-filter:blur(4px)}
@@ -130,6 +148,8 @@
     .hero .cover .emo{top:15%;right:50%;transform:translate(50%,-50%);font-size:110px !important}
     .arrows{display:none}
     .card{flex-basis:78%}
+    .poll{padding:20px}
+    .poll .opts{grid-template-columns:1fr}
     .chips{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin:0 -16px;padding:0 16px}
     .chips::-webkit-scrollbar{display:none}
     .chip{white-space:nowrap}
@@ -148,6 +168,7 @@
 
   <section class="hero" id="hero"></section>
   <p class="intro" id="intro"></p>
+  <p class="parents" id="parents"></p>
 
   <div class="bar">
     <input class="search" id="q" type="search" placeholder="Search games…" autocomplete="off" aria-label="Search games">
@@ -171,7 +192,8 @@
 const CONFIG = {
   githubUser: "crisai2026",
   featured: "color-the-world",          // game shown in the big banner
-  intro: "Games made at our game-making workshop, where ideas turn into playable games with the help of AI (Claude). Some are finished, some are still being built. Pick one and press play.",
+  intro: "Games made in our game-making clubs, where young people turn their ideas into real, playable games with the help of AI (Claude). Some are finished, some are still being built. Pick one and press play.",
+  parents: "For parents: free to play in the browser. No sign-up, no ads, no chat, nothing to download.",
   contactUrl: "",                       // company contact link or mailto: — empty = the box is hidden
   contactTitle: "Want to know more about the workshop?",
   contactText: "Get in touch and we'll tell you how it works.",
@@ -182,6 +204,21 @@ const CONFIG = {
     key: "sb_publishable_dwdgvp6_AktR1PJOPDPBzA_SUVWhvHL",
     mostLikedMin: 10,   // the "Most liked" row appears once all games together have this many likes
     mostLikedSize: 8    // how many games the "Most liked" row shows
+  },
+  // Anonymous poll: only counts how many people picked each option (same Supabase project).
+  // Option ids: lowercase letters, numbers and dashes. Changing a label is fine; changing an id starts that option at 0.
+  poll: {
+    id: "parents-clubs-2026",
+    title: "Quick question for parents",
+    question: "Would your child like to join one of our game-making clubs?",
+    options: [
+      { id:"make-own-game", label:"🎮 Yes, my child would love to make their own video game" },
+      { id:"join-club",     label:"👥 Yes, I'd like my child to join one of these clubs" },
+      { id:"know-more",     label:"💬 I'd like to know more" },
+      { id:"not-now",       label:"🙂 Not right now" }
+    ],
+    afterRow: 2,          // the poll appears after this many rows
+    showResults: true     // after answering, show everyone's answers as bars
   }
 };
 
@@ -325,6 +362,7 @@ function renderHero(){
   $("hero").querySelector(".cover").style.height = "100%";
   $("hero").querySelector(".emo").style.fontSize = "clamp(120px,22vw,240px)";
   $("intro").textContent = CONFIG.intro;
+  $("parents").textContent = CONFIG.parents || "";
 }
 
 function allRows(){
@@ -336,6 +374,7 @@ function allRows(){
 }
 
 function renderRows(){
+  let shown = 0;
   $("rows").innerHTML = allRows().map(row => {
     const games = row.games.filter(visible);
     if (!games.length) return "";
@@ -343,8 +382,9 @@ function renderRows(){
       <div class="row-head"><div><h2>${esc(row.title)}</h2><p class="sub">${esc(row.sub)}</p></div>
         <div class="arrows"><button aria-label="Scroll left" data-scroll="-1">‹</button><button aria-label="Scroll right" data-scroll="1">›</button></div></div>
       <div class="track">${games.map(r => cardHTML(byRepo[r])).join("")}</div>
-    </section>`;
+    </section>` + (++shown === (CONFIG.poll ? CONFIG.poll.afterRow : -1) ? `<section class="poll" id="poll" hidden></section>` : "");
   }).join("");
+  renderPoll();
   $("nav").innerHTML = ROWS.filter(r => r.games.some(visible)).slice(0,4)
     .map(r => `<a href="#row-${r.id}">${esc(r.title.replace(/^\S+\s/,""))}</a>`).join("");
 }
@@ -398,6 +438,60 @@ async function toggleLike(repo, btn){
   }
   pending.delete(repo);
   paintHearts(repo);
+}
+
+/* ---------- anonymous poll ---------- */
+let poll = null, pollBusy = false;   // poll = { totals: {optionId: n} } once loaded
+const pollKey = () => "arcade-poll-" + CONFIG.poll.id;
+const myAnswer = () => { try { return localStorage.getItem(pollKey()); } catch(e){ return null; } };
+const setMyAnswer = v => { try { v ? localStorage.setItem(pollKey(), v) : localStorage.removeItem(pollKey()); } catch(e){} };
+
+function renderPoll(){
+  const el = $("poll"), P = CONFIG.poll;
+  if (!el || !P || !poll) return;
+  const mine = myAnswer(), answered = !!mine && P.showResults;
+  const sum = P.options.reduce((a,o) => a + (poll.totals[o.id] || 0), 0);
+  el.innerHTML = `<div class="kicker">${esc(P.title)}</div><h2>${esc(P.question)}</h2>
+    <div class="opts" role="group" aria-label="${esc(P.question)}">${P.options.map(o => {
+      const n = poll.totals[o.id] || 0, pct = sum ? Math.round(100 * n / sum) : 0;
+      return `<button class="opt ${mine === o.id ? "mine" : ""}" data-vote="${esc(o.id)}" aria-pressed="${mine === o.id}">
+        <span class="bar" style="width:${answered ? pct : 0}%"></span>
+        <span class="lbl"><span>${esc(o.label)}</span>${answered ? `<span class="pct">${pct}%</span>` : ""}</span></button>`;
+    }).join("")}</div>
+    <p class="foot">${mine ? `Thanks for answering! ${P.showResults ? `${sum} ${sum === 1 ? "answer" : "answers"} so far. ` : ""}You can change your answer anytime.`
+                         : "Anonymous: we only count how many people choose each answer."}</p>`;
+  el.hidden = false;
+}
+async function loadPoll(){
+  const P = CONFIG.poll, L = CONFIG.likes; if (!P || !L || !L.url) return;
+  try {
+    const r = await fetch(`${L.url}/rest/v1/poll_votes?poll=eq.${encodeURIComponent(P.id)}&select=option,total`, { headers: { apikey: L.key } });
+    if (!r.ok) throw new Error(r.status);
+    poll = { totals: Object.fromEntries((await r.json()).map(x => [x.option, x.total])) };
+    renderPoll();
+  } catch(e) { /* poll unavailable: it simply stays hidden */ }
+}
+async function castVote(id){
+  const P = CONFIG.poll, L = CONFIG.likes;
+  if (!poll || pollBusy) return;
+  const prev = myAnswer(); if (prev === id) return;
+  pollBusy = true;
+  const send = (opt, d) => fetch(`${L.url}/rest/v1/rpc/vote`, { method:"POST",
+    headers: { apikey: L.key, "Content-Type":"application/json" }, body: JSON.stringify({ p_poll: P.id, p_option: opt, p_delta: d }) })
+    .then(r => { if (!r.ok) throw new Error(r.status); return r.json(); });
+  // show it straight away, then save
+  poll.totals[id] = (poll.totals[id] || 0) + 1;
+  if (prev) poll.totals[prev] = Math.max(0, (poll.totals[prev] || 0) - 1);
+  setMyAnswer(id); renderPoll();
+  try {
+    poll.totals[id] = await send(id, 1);
+    if (prev) poll.totals[prev] = await send(prev, -1);
+  } catch(e) {
+    poll.totals[id] = Math.max(0, (poll.totals[id] || 0) - 1);
+    if (prev) poll.totals[prev] = (poll.totals[prev] || 0) + 1;
+    setMyAnswer(prev);
+  }
+  pollBusy = false; renderPoll();
 }
 
 function cardHTML(g){
@@ -481,6 +575,7 @@ function checkPages(){
 }
 
 document.addEventListener("click", e => {
+  const v = e.target.closest("[data-vote]"); if (v){ castVote(v.dataset.vote); return; }
   const l = e.target.closest("[data-like]"); if (l){ e.preventDefault(); toggleLike(l.dataset.like, l); return; }
   const o = e.target.closest("[data-open]"); if (o){ openGame(o.dataset.open); return; }
   const s = e.target.closest("[data-scroll]");
@@ -496,7 +591,7 @@ document.addEventListener("keydown", e => {
 });
 $("q").addEventListener("input", e => { query = e.target.value; renderResults(); });
 
-renderHero(); renderChips(); renderRows(); renderMore(); checkPages(); loadLikes();
+renderHero(); renderChips(); renderRows(); renderMore(); checkPages(); loadLikes(); loadPoll();
 </script>
 </body>
 </html>
