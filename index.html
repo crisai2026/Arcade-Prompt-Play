@@ -98,6 +98,18 @@
   .results-head button{background:none;border:0;color:var(--cyan);cursor:pointer;font-size:14px;padding:0}
   .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px}
   .grid .card{flex:none}
+
+  /* likes */
+  .heart{display:none;align-items:center;gap:5px;border:0;cursor:pointer;font-weight:700;font-size:13px;line-height:1;
+    border-radius:999px;padding:7px 10px;background:rgba(0,0,0,.45);color:#fff;backdrop-filter:blur(4px)}
+  .likes-on .heart{display:inline-flex}
+  .heart .h{font-size:15px;transition:transform .15s}
+  .heart.on .h{color:#ff4f7e}
+  .heart.pop .h{transform:scale(1.45)}
+  .heart:hover{background:rgba(0,0,0,.65)}
+  .card .heart{position:absolute;top:10px;left:10px}
+  .btn.heart{font-size:16px;padding:12px 18px;background:#ffffff1f;border-radius:10px}
+  .btn.heart:hover{background:#ffffff33}
   .empty{color:var(--muted);padding:30px 0}
 
   /* footer */
@@ -162,7 +174,15 @@ const CONFIG = {
   intro: "Games made at our game-making workshop, where ideas turn into playable games with the help of AI (Claude). Some are finished, some are still being built. Pick one and press play.",
   contactUrl: "",                       // company contact link or mailto: — empty = the box is hidden
   contactTitle: "Want to know more about the workshop?",
-  contactText: "Get in touch and we'll tell you how it works."
+  contactText: "Get in touch and we'll tell you how it works.",
+  // Likes: totals are kept in Supabase (only a number per game, nothing about people).
+  // The publishable key is meant to be public. Never put a secret / service_role key here.
+  likes: {
+    url: "https://oixfxvtrvpkdaarxldmn.supabase.co",
+    key: "sb_publishable_dwdgvp6_AktR1PJOPDPBzA_SUVWhvHL",
+    mostLikedMin: 10,   // the "Most liked" row appears once all games together have this many likes
+    mostLikedSize: 8    // how many games the "Most liked" row shows
+  }
 };
 
 /* ROWS — each row is a title + the games in it (by repo name), in order */
@@ -300,15 +320,23 @@ function renderHero(){
       <h1>${esc(g.name)}</h1>
       <p>${esc(g.what)}</p>
       ${badges(g, true)}
-      <div class="ctas">${playBtn(g)}<button class="btn ghost" data-open="${esc(g.repo)}">ⓘ More info</button></div>
+      <div class="ctas">${playBtn(g)}<button class="btn ghost" data-open="${esc(g.repo)}">ⓘ More info</button>${heartHTML(g, true)}</div>
     </div>`;
   $("hero").querySelector(".cover").style.height = "100%";
   $("hero").querySelector(".emo").style.fontSize = "clamp(120px,22vw,240px)";
   $("intro").textContent = CONFIG.intro;
 }
 
+function allRows(){
+  const L = CONFIG.likes, sum = Object.values(likes).reduce((a,b) => a + b, 0);
+  if (!likesOn || sum < L.mostLikedMin) return ROWS;
+  const top = GAMES.filter(g => !g.hidden && (likes[g.repo] || 0) > 0)
+    .sort((a,b) => likes[b.repo] - likes[a.repo]).slice(0, L.mostLikedSize).map(g => g.repo);
+  return [{ id:"most-liked", title:"❤️ Most liked", sub:"Chosen by everyone who tapped the heart.", games: top }, ...ROWS];
+}
+
 function renderRows(){
-  $("rows").innerHTML = ROWS.map(row => {
+  $("rows").innerHTML = allRows().map(row => {
     const games = row.games.filter(visible);
     if (!games.length) return "";
     return `<section class="row" id="row-${row.id}">
@@ -321,13 +349,65 @@ function renderRows(){
     .map(r => `<a href="#row-${r.id}">${esc(r.title.replace(/^\S+\s/,""))}</a>`).join("");
 }
 
+/* ---------- likes ---------- */
+let likes = {}, likesOn = false;
+const mine = (() => { try { return new Set(JSON.parse(localStorage.getItem("arcade-likes") || "[]")); } catch(e){ return new Set(); } })();
+const saveMine = () => { try { localStorage.setItem("arcade-likes", JSON.stringify([...mine])); } catch(e){} };
+const pending = new Set();
+
+function heartHTML(g, big){
+  const on = mine.has(g.repo), n = likes[g.repo] || 0;
+  return `<button class="heart ${big ? "btn" : ""} ${on ? "on" : ""}" data-like="${esc(g.repo)}" aria-pressed="${on}"
+    aria-label="${on ? "Unlike" : "Like"} ${esc(g.name)}"><span class="h">${on ? "♥" : "♡"}</span><span class="n">${big ? (on ? "Liked" : "Like") + (n ? " · " + n : "") : n}</span></button>`;
+}
+function paintHearts(repo){
+  document.querySelectorAll(`[data-like="${repo}"]`).forEach(b => {
+    const g = byRepo[repo], big = b.classList.contains("btn");
+    b.outerHTML = heartHTML(g, big);
+  });
+}
+async function loadLikes(){
+  const L = CONFIG.likes; if (!L || !L.url || !L.key) return;
+  try {
+    const r = await fetch(`${L.url}/rest/v1/likes?select=game,total`, { headers: { apikey: L.key } });
+    if (!r.ok) throw new Error(r.status);
+    likes = Object.fromEntries((await r.json()).map(x => [x.game, x.total]));
+    likesOn = true;
+    document.body.classList.add("likes-on");
+    renderRows(); renderHero(); renderResults();
+    if ($("modal").classList.contains("open")) openGame($("modal").dataset.repo);
+  } catch(e) { /* likes unavailable (e.g. database paused): page works without hearts */ }
+}
+async function toggleLike(repo, btn){
+  if (!likesOn || pending.has(repo)) return;
+  const L = CONFIG.likes, was = mine.has(repo), delta = was ? -1 : 1;
+  pending.add(repo);
+  was ? mine.delete(repo) : mine.add(repo);
+  likes[repo] = Math.max(0, (likes[repo] || 0) + delta);
+  saveMine(); paintHearts(repo);
+  if (!was) document.querySelectorAll(`[data-like="${repo}"]`).forEach(b => { b.classList.add("pop"); setTimeout(() => b.classList.remove("pop"), 180); });
+  try {
+    const r = await fetch(`${L.url}/rest/v1/rpc/add_like`, { method:"POST",
+      headers: { apikey: L.key, "Content-Type":"application/json" }, body: JSON.stringify({ p_game: repo, p_delta: delta }) });
+    if (!r.ok) throw new Error(r.status);
+    likes[repo] = await r.json();
+  } catch(e) {
+    was ? mine.add(repo) : mine.delete(repo);               // undo if it didn't save
+    likes[repo] = Math.max(0, (likes[repo] || 0) - delta);
+    saveMine();
+  }
+  pending.delete(repo);
+  paintHearts(repo);
+}
+
 function cardHTML(g){
-  return `<button class="card" data-open="${esc(g.repo)}">
+  return `<div class="card" role="button" tabindex="0" aria-label="${esc(g.name)}: more info" data-open="${esc(g.repo)}">
     <div class="cover" style="background:linear-gradient(135deg,${g.color[0]},${g.color[1]})">
       <div class="pat"></div><div class="glow"></div><span class="emo" aria-hidden="true">${g.emoji}</span>
+      ${heartHTML(g, false)}
       <div class="ttl">${esc(g.name)}</div></div>
     <div class="info"><p class="line">${esc(g.line)}</p>${badges(g, false)}</div>
-  </button>`;
+  </div>`;
 }
 
 let tag = "all", query = "";
@@ -367,8 +447,9 @@ function openGame(repo){
       ${badges(g, true)}
       <p class="what">${esc(g.what)}</p>
       ${how}${ctl}${note}
-      <div class="ctas">${playBtn(g)}<a class="btn ghost" href="${repoUrl(g)}" target="_blank" rel="noopener">&lt;/&gt; See the code</a></div>
+      <div class="ctas">${playBtn(g)}${heartHTML(g, true)}<a class="btn ghost" href="${repoUrl(g)}" target="_blank" rel="noopener">&lt;/&gt; See the code</a></div>
     </div>`;
+  $("modal").dataset.repo = repo;
   $("modal").classList.add("open");
   document.body.style.overflow = "hidden";
   $("sheet").querySelector(".x").focus();
@@ -400,6 +481,7 @@ function checkPages(){
 }
 
 document.addEventListener("click", e => {
+  const l = e.target.closest("[data-like]"); if (l){ e.preventDefault(); toggleLike(l.dataset.like, l); return; }
   const o = e.target.closest("[data-open]"); if (o){ openGame(o.dataset.open); return; }
   const s = e.target.closest("[data-scroll]");
   if (s){ const t = s.closest(".row").querySelector(".track"); t.scrollBy({left: s.dataset.scroll * t.clientWidth * 0.85, behavior:"smooth"}); return; }
@@ -407,10 +489,14 @@ document.addEventListener("click", e => {
   if (e.target.closest("[data-clear]")){ tag = "all"; query = ""; $("q").value = ""; renderChips(); renderResults(); return; }
   if (e.target.closest("[data-close]") || e.target === $("modal")) closeGame();
 });
-document.addEventListener("keydown", e => { if (e.key === "Escape") closeGame(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") closeGame();
+  const c = e.target.closest && e.target.closest(".card[data-open]");
+  if (c && e.target === c && (e.key === "Enter" || e.key === " ")){ e.preventDefault(); openGame(c.dataset.open); }
+});
 $("q").addEventListener("input", e => { query = e.target.value; renderResults(); });
 
-renderHero(); renderChips(); renderRows(); renderMore(); checkPages();
+renderHero(); renderChips(); renderRows(); renderMore(); checkPages(); loadLikes();
 </script>
 </body>
 </html>

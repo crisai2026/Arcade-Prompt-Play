@@ -11,6 +11,10 @@ Everything is in `index.html` (no build step). The parts you may want to edit ar
 - `CONFIG.featured`: the game shown in the big banner (repo name).
 - `CONFIG.intro`: the line under the banner.
 - `CONFIG.contactUrl`: a contact link; leave it empty to hide the "Want to know more" box.
+- `CONFIG.likes`: the like hearts. Totals are kept in a small Supabase database (only a number per game, nothing about
+  the people who click). `url` and `key` are the project URL and its **publishable** key, which is meant to be public;
+  never put a secret / service_role key here. `mostLikedMin` = how many likes in total before the "❤️ Most liked" row
+  appears; `mostLikedSize` = how many games it shows. If the database doesn't answer, the hearts hide and the page works as usual.
 - `ROWS`: each row's title, subtitle and list of games (repo names), in order.
 - `GAMES`: one block per game:
   - `repo`, `name`, `emoji`, `color` (two colors for the cover)
